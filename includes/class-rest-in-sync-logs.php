@@ -114,6 +114,18 @@ class Rest_In_Sync_Logs {
 	}
 
 	/**
+	 * Returns the newest log lines, newest first.
+	 *
+	 * @param int $limit Maximum lines; 0 for all.
+	 * @return string[]
+	 */
+	public static function read( $limit = 50 ) {
+		$logger = self::logger();
+
+		return $logger ? $logger->read( null, (int) $limit ) : array();
+	}
+
+	/**
 	 * Returns the total number of log entries across all daily log files.
 	 *
 	 * @return int Total log entry count.

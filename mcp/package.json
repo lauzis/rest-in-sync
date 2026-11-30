@@ -1,0 +1,14 @@
+{
+  "name": "rest-in-sync-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for driving REST in Sync through its control REST routes.",
+  "type": "module",
+  "bin": { "rest-in-sync-mcp": "server.js" },
+  "scripts": { "start": "node server.js" },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

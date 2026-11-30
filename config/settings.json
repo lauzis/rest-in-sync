@@ -19,6 +19,23 @@
       ]
     },
     {
+      "id": "sync_user",
+      "type": "text",
+      "title": "Sync user",
+      "help_text": "Username of the user whose Application Password the driving site connects with. Requests made with that user's Application Password may only read and update posts and pages through the routes the sync uses: they cannot create or delete anything, or touch users, settings, plugins or media. Leave empty for no restriction. An Editor is enough for syncing — avoid an Administrator.",
+      "attributes": {
+        "autocomplete": "off",
+        "placeholder": "rest-in-sync"
+      },
+      "conditional_logic": [
+        {
+          "field": "is_remote_server",
+          "value": "yes",
+          "compare": "="
+        }
+      ]
+    },
+    {
       "id": "settings_intro",
       "type": "html",
       "html": "<p>Enter the connection details for the live WordPress site this plugin will sync to.</p>",
@@ -52,7 +69,10 @@
       "id": "username",
       "type": "text",
       "title": "Username",
-      "help_text": "The username of a user on the live site with permission to manage content.",
+      "help_text": "The username of an existing user on the live site with permission to manage content. The Application Password below must belong to this user.",
+      "attributes": {
+        "autocomplete": "off"
+      },
       "required": true,
       "conditional_logic": [
         {
@@ -66,9 +86,10 @@
       "id": "app_password",
       "type": "text",
       "title": "Application Password",
-      "help_text": "Generate this under the live site's Users → Profile → Application Passwords.",
+      "help_text": "Generate this under the live site's Users → Profile → Application Passwords: 24 letters and digits, usually shown in groups of four. Not your login password — if your browser offers to fill this field in, decline.",
       "attributes": {
-        "type": "password"
+        "type": "password",
+        "autocomplete": "new-password"
       },
       "required": true,
       "conditional_logic": [

@@ -14,6 +14,9 @@ require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-diff-renderer.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-diff-cache.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-version.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-rest-controller.php';
+require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-control-controller.php';
+require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-access-guard.php';
+require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-wpml-compat.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-ajax.php';
 
 /**
@@ -42,6 +45,9 @@ class Rest_In_Sync_Plugin {
 		new Rest_In_Sync_Cron();
 		new Rest_In_Sync_Ajax();
 		new Rest_In_Sync_Rest_Controller();
+		new Rest_In_Sync_Control_Controller();
+		new Rest_In_Sync_Access_Guard();
+		new Rest_In_Sync_Wpml_Compat();
 	}
 
 	public function boot_carbon_fields() {

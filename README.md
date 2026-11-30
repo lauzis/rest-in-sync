@@ -24,6 +24,21 @@ Since REST in Sync's own REST routes (the UUID-linking meta and the all-meta rou
 
 Leave it unchecked on the site that's actually driving the sync (the one with Site URL/Username/Application Password filled in and cron enabled). Checking it hides every other Settings field (connection details, logging, post types, cron) via Carbon Fields conditional logic, since none of them apply to a pure remote target, and shows a short note explaining why.
 
+## Restricting the sync user
+
+An Application Password is not scoped: it can do over REST whatever its user can do. So on the remote server, Settings has a **Sync user** field: the username of the user the driving site connects as. It is stored as a login, not an ID, so it survives a database copied between sites. Requests authenticated with that user's Application Password are limited to the routes the sync uses (`Rest_In_Sync_Access_Guard`):
+
+| Method | Route |
+| --- | --- |
+| GET | `/rest-in-sync/v1/version` |
+| GET, POST/PUT/PATCH | `/rest-in-sync/v1/meta/{id}` |
+| GET | `/wp/v2/{rest_base}`, `/wp/v2/{rest_base}/{id}`, `/wp/v2/{rest_base}/{id}/revisions` |
+| POST/PUT/PATCH | `/wp/v2/{rest_base}/{id}` |
+
+`{rest_base}` is any public, REST-enabled post type except media. Everything else — creating or deleting posts, users, settings, plugins, media, `/batch/v1` — returns HTTP 403, and the user is refused over XML-RPC, even if their role would allow it. The same user's normal wp-admin login is not affected. Use an Editor as the sync user, not an Administrator.
+
+The connection fields on the driving site are marked `autocomplete="new-password"`/`"off"`: as a plain password field, browsers filled in the wp-admin login password, which the remote refuses over REST.
+
 ## Connecting to a live site
 
 The Settings page collects the live site's URL, a WordPress username, and an [Application Password](https://make.wordpress.org/core/2020/11/05/application-passwords-integration-guide/) for that user. Requests to the remote site are authenticated with HTTP Basic Auth using those credentials.
@@ -266,6 +281,21 @@ Logging comes from the shared [wp-plugin-packages](https://github.com/lauzis/wp-
 
 Entries can also be posted to **Slack**: fill in an incoming webhook URL on the Logging settings and pick whether Slack gets errors only (the default) or every entry. Errors are posted even with file logging off. Sending is fire-and-forget so a sync never waits on Slack, which means a webhook Slack rejects fails quietly; only `https://` URLs are used, since the webhook URL is itself a credential. Every entry means one request per entry against a webhook Slack rate-limits to roughly a message a second — on a site where cron sync checks run every few minutes that is a lot of noise, so errors only is the setting to leave on.
 
+### Log location
+
+Log files go to `wp-content/uploads/rest-in-sync-logs/` by default. That folder sits under
+`uploads/`, so it is web-served: the directory gets an `index.php` and a deny-all
+`.htaccess`, but `.htaccess` does nothing under nginx. To keep the logs outside
+the web root, define the path in `wp-config.php`:
+
+```php
+define( 'REST_IN_SYNC_LOG_PATH', '/var/log/wordpress/rest-in-sync/' );
+```
+
+The directory is created on the first write and must be writable by PHP.
+Changing the path does not move files already written; the Logs page only shows
+what is in the current directory.
+
 ## Notifications
 
 Actions that need immediate feedback (Test Connection results, clearing logs) show a dismissible toast in the corner of the screen, in addition to the existing inline notices. The toast component comes from the shared [wp-plugin-packages](https://github.com/lauzis/wp-plugin-packages) library, so it behaves identically across these plugins. `assets/js/toast.js` remains as a thin alias, so `window.RestInSyncToast.show(message, type)` still works, where `type` is one of `success`, `error`, `warning`, or `info`.
@@ -286,6 +316,15 @@ vendor/lauzis/wp-plugin-packages/bin/schema-i18n \
 ```
 
 ## Changelog
+
+### 0.6.0
+- **Control API and MCP server.** Routes under `rest-in-sync/v1/control/` (admins only) report status, list posts by sync state, compare, check, push, pull and ignore posts, run a batch and read the logs; `mcp/server.js` exposes them to an MCP client. See [Control API and MCP server](#control-api-and-mcp-server).
+- **Restricting the sync user.** On the remote server, a "Sync user" setting limits that user's Application Passwords to the routes the sync uses (403 for anything else) and keeps the user off XML-RPC. See [Restricting the sync user](#restricting-the-sync-user).
+- **WPML: synced translations are kept.** A translation written by the sync (a push on the remote server, or a pull) is marked as edited in the normal editor, so WPML no longer rebuilds it from its string translations — which threw the synced text away, or replaced it with the original language — the next time its original is saved.
+- An unreachable remote, or a rejected password, no longer marks posts out of sync as "no match": the check stops and reports the remote error, and a batch stops at the first one.
+- A pull re-reads the post before comparing again, so the post no longer shows out of sync straight after a successful pull.
+- The log directory can be set with `REST_IN_SYNC_LOG_PATH` in `wp-config.php`, to keep logs outside the web root. Until now the plugin always defined the constant itself. See [Log location](#log-location).
+- The connection settings tell the browser not to autofill them: the Application Password field had been filled with the site login password.
 
 ### 0.5.1
 - Added a **Send a test message** button beside the Slack webhook field. It posts to whatever is in the field, saved or not, waits for Slack's answer and reports it — log traffic is fire-and-forget, so a webhook Slack rejects otherwise fails silently.
@@ -308,3 +347,37 @@ MIT
 ---
 
 > This project is maintained with the assistance of [Claude Code](https://claude.ai/code) and [CodeRabbit](https://coderabbit.ai).
+
+## Control API and MCP server
+
+Everything the Sync, Details and Logs pages do over admin-ajax is also available as REST routes under `/wp-json/rest-in-sync/v1/control/`, so scripts, tests and AI agents can drive a sync through the same code paths as the buttons. Every route requires `manage_options` and is authenticated like any REST request, typically with an Application Password for a user **on the driving (local) site**.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/control/status` | Versions on both ends, remote-server flag, connection settings (password only as set/unset), post counts by sync status, cron and diff-cache stats. |
+| POST | `/control/test-connection` | The Settings page "Test Connection". |
+| POST | `/control/batch` | Runs one cron batch now; returns the posts it checked. |
+| GET | `/control/logs?limit=50` | Newest log lines. |
+| GET | `/control/posts?status=out_of_sync&search=&post_type=&per_page=&page=` | Posts by sync status (`out_of_sync`, `in_sync`, `never_synced`, `unchecked`, `any`). |
+| GET | `/control/posts/{id}` | A post's sync state and the diff stored at its last check. |
+| POST | `/control/posts/{id}/check` | "Check Now". |
+| GET | `/control/posts/{id}/compare?only_diff=1&max_length=0` | Live field-by-field comparison (the Details page). |
+| POST | `/control/posts/{id}/push` `{"fields": [...]}` | Push the selected fields to the remote post. |
+| POST | `/control/posts/{id}/pull` `{"fields": [...]}` | Pull the selected fields onto the local post. |
+| POST | `/control/posts/{id}/ignore` | "Ignore Until Next Sync". |
+
+Check, batch, push and pull return HTTP 409 with the reason when this site is set as the remote server or the connection isn't configured, rather than doing nothing silently.
+
+WordPress only offers Application Passwords over HTTPS or when `WP_ENVIRONMENT_TYPE` is `local`, so a plain-http dev site needs `define( 'WP_ENVIRONMENT_TYPE', 'local' );` in its `wp-config.php`.
+
+### MCP server
+
+`mcp/` holds a small stdio MCP server that wraps these routes as tools (`sync_status`, `test_connection`, `list_posts`, `get_post_sync`, `compare_post`, `check_post`, `run_batch`, `push_post`, `pull_post`, `ignore_post`, `get_logs`).
+
+```sh
+cd mcp && npm install
+# credentials of a user on the driving site: {"url": "...", "username": "...", "password": "<application password>"}
+claude mcp add rest-in-sync -e RIS_CONFIG=/path/to/site.json -- node /path/to/rest-in-sync/mcp/server.js
+```
+
+`RIS_URL`, `RIS_USERNAME` and `RIS_APP_PASSWORD` work instead of `RIS_CONFIG`. `mcp/` is a development tool: leave it out of release builds.

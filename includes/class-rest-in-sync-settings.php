@@ -9,6 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Rest_In_Sync_Settings {
 
 	const OPTION_IS_REMOTE_SERVER       = 'rest_in_sync_is_remote_server';
+	const OPTION_SYNC_USER             = 'rest_in_sync_sync_user';
 	const OPTION_SITE_URL              = 'rest_in_sync_site_url';
 	const OPTION_USERNAME              = 'rest_in_sync_username';
 	const OPTION_APP_PASSWORD          = 'rest_in_sync_app_password';
@@ -176,6 +177,23 @@ class Rest_In_Sync_Settings {
 	/** Whether this site is configured as the remote/target side of a sync pair — see the field's help text for what that disables. */
 	public static function is_remote_server() {
 		return (bool) self::get_option( self::OPTION_IS_REMOTE_SERVER );
+	}
+
+	/** The remote server's sync user's login (see Rest_In_Sync_Access_Guard), or '' for none. */
+	public static function get_sync_user_login() {
+		return trim( (string) self::get_option( self::OPTION_SYNC_USER ) );
+	}
+
+	/**
+	 * The sync user's ID on this site, or 0 when none is set or no such user
+	 * exists. Stored as a login rather than an ID so the setting survives a
+	 * database copied between sites, where IDs may differ.
+	 */
+	public static function get_sync_user_id() {
+		$login = self::get_sync_user_login();
+		$user  = '' !== $login ? get_user_by( 'login', $login ) : false;
+
+		return $user ? (int) $user->ID : 0;
 	}
 
 	public static function get_site_url() {

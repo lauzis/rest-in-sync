@@ -191,7 +191,15 @@ class Rest_In_Sync_Ajax {
 			wp_send_json_error( array( 'message' => __( 'This site is configured as the remote server of a sync pair, so it never initiates its own sync checks.', 'rest-in-sync' ) ) );
 		}
 
-		( new Rest_In_Sync_Sync_Checker() )->check_single( $post );
+		$result = ( new Rest_In_Sync_Sync_Checker() )->check_single( $post );
+
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => sprintf(
+				/* translators: %s: error from the remote site */
+				__( 'Could not reach the remote site, so the status was left unchanged: %s', 'rest-in-sync' ),
+				$result->get_error_message()
+			) ) );
+		}
 
 		$status       = get_post_meta( $post->ID, Rest_In_Sync_Sync_Checker::META_STATUS, true );
 		$diff_id      = get_post_meta( $post->ID, Rest_In_Sync_Sync_Checker::META_DIFF_ID, true );

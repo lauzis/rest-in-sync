@@ -46,9 +46,14 @@ class Rest_In_Sync_Sync_Checker {
 		( new self() )->run_batch();
 	}
 
-	/** Re-runs the sync check for a single post, e.g. right after a manual push. */
+	/**
+	 * Re-runs the sync check for a single post, e.g. right after a manual push.
+	 *
+	 * @return true|WP_Error WP_Error when the remote could not be asked; the
+	 *                       post's sync status is then left as it was.
+	 */
 	public function check_single( WP_Post $post ) {
-		$this->check_post( $post );
+		return $this->check_post( $post );
 	}
 
 	/**
@@ -78,6 +83,10 @@ class Rest_In_Sync_Sync_Checker {
 		}
 
 		$remote_id = $this->get_or_find_remote_id( $post );
+
+		if ( is_wp_error( $remote_id ) ) {
+			return $remote_id;
+		}
 
 		if ( ! $remote_id ) {
 			Rest_In_Sync_Logs::add_error( 'get_comparison', 'No matching post was found on the remote site.', array( 'post_id' => $post->ID ) );
@@ -146,6 +155,10 @@ class Rest_In_Sync_Sync_Checker {
 		}
 
 		$remote_id = $this->get_or_find_remote_id( $post );
+
+		if ( is_wp_error( $remote_id ) ) {
+			return $remote_id;
+		}
 
 		if ( ! $remote_id ) {
 			Rest_In_Sync_Logs::add_error( 'push_to_remote', 'No matching post was found on the remote site.', array( 'post_id' => $post->ID ) );
@@ -234,6 +247,10 @@ class Rest_In_Sync_Sync_Checker {
 
 		$remote_id = $this->get_or_find_remote_id( $post );
 
+		if ( is_wp_error( $remote_id ) ) {
+			return $remote_id;
+		}
+
 		if ( ! $remote_id ) {
 			Rest_In_Sync_Logs::add_error( 'pull_from_remote', 'No matching post was found on the remote site.', array( 'post_id' => $post->ID ) );
 
@@ -285,7 +302,9 @@ class Rest_In_Sync_Sync_Checker {
 		}
 
 		if ( count( $postarr ) > 1 ) {
+			Rest_In_Sync_Wpml_Compat::begin_pull();
 			$updated = wp_update_post( wp_slash( $postarr ), true );
+			Rest_In_Sync_Wpml_Compat::end_pull();
 
 			if ( is_wp_error( $updated ) ) {
 				Rest_In_Sync_Logs::add_error( 'pull_from_remote', $updated->get_error_message(), array( 'post_id' => $post->ID ) );
@@ -304,7 +323,11 @@ class Rest_In_Sync_Sync_Checker {
 			array( 'post_id' => $post->ID, 'fields' => $selected_keys )
 		);
 
-		$this->check_post( $post );
+		// Re-read the post: $post still holds the values from before the pull,
+		// and checking those against the remote reported the post as out of
+		// sync right after a successful pull.
+		clean_post_cache( $post->ID );
+		$this->check_post( get_post( $post->ID ) );
 
 		return true;
 	}
@@ -323,11 +346,19 @@ class Rest_In_Sync_Sync_Checker {
 		);
 	}
 
+	/**
+	 * @return int|WP_Error The remote post ID, 0 when the remote has no such
+	 *                      post, or WP_Error when the remote could not be asked.
+	 */
 	private function get_or_find_remote_id( WP_Post $post ) {
 		$remote_id = (int) get_post_meta( $post->ID, self::META_REMOTE_ID, true );
 
 		if ( ! $remote_id ) {
 			$remote_id = $this->find_remote_id( $post );
+
+			if ( is_wp_error( $remote_id ) ) {
+				return $remote_id;
+			}
 
 			if ( $remote_id ) {
 				update_post_meta( $post->ID, self::META_REMOTE_ID, $remote_id );
@@ -398,7 +429,16 @@ class Rest_In_Sync_Sync_Checker {
 		Rest_In_Sync_Logs::add_log( 'sync_check_batch', 'Starting batch sync check', array( 'count' => count( $posts ) ) );
 
 		foreach ( $posts as $post ) {
-			$this->check_post( $post );
+			$result = $this->check_post( $post );
+
+			// The remote could not be asked (down, unreachable, credentials
+			// refused): every other post would fail the same way, so stop
+			// rather than spend the batch on it. Nothing was stamped, so the
+			// same posts come up again next run.
+			if ( is_wp_error( $result ) ) {
+				Rest_In_Sync_Logs::add_error( 'sync_check_batch', 'Stopped the batch: ' . $result->get_error_message() );
+				break;
+			}
 		}
 	}
 
@@ -503,9 +543,14 @@ class Rest_In_Sync_Sync_Checker {
 		return array_values( array_filter( array_map( 'get_post', $post_ids ) ) );
 	}
 
+	/**
+	 * @return true|WP_Error WP_Error when the remote could not be asked; the
+	 *                       post's status is then left untouched, since a
+	 *                       failed request says nothing about the post.
+	 */
 	private function check_post( WP_Post $post ) {
 		if ( Rest_In_Sync_Settings::is_remote_server() || ! Rest_In_Sync_Settings::is_connection_configured() ) {
-			return;
+			return true;
 		}
 
 		if ( ! get_post_meta( $post->ID, self::META_UUID, true ) ) {
@@ -515,12 +560,18 @@ class Rest_In_Sync_Sync_Checker {
 
 		$remote_id = $this->get_or_find_remote_id( $post );
 
+		if ( is_wp_error( $remote_id ) ) {
+			Rest_In_Sync_Logs::add_error( 'sync_check', 'Remote not reachable, post left unchanged: ' . $remote_id->get_error_message(), array( 'post_id' => $post->ID ) );
+
+			return $remote_id;
+		}
+
 		if ( ! $remote_id ) {
 			$this->finish_check( $post, self::STATUS_OUT_OF_SYNC, array(
 				'reason' => 'No matching post was found on the remote site.',
 			) );
 
-			return;
+			return true;
 		}
 
 		$remote_post = $this->fetch_remote_post( $post->post_type, $remote_id );
@@ -528,7 +579,7 @@ class Rest_In_Sync_Sync_Checker {
 		if ( is_wp_error( $remote_post ) ) {
 			Rest_In_Sync_Logs::add_error( 'sync_check', $remote_post->get_error_message(), array( 'post_id' => $post->ID ) );
 
-			return;
+			return $remote_post;
 		}
 
 		$diff = $this->build_diff( $post, $remote_post, $remote_id );
@@ -536,10 +587,12 @@ class Rest_In_Sync_Sync_Checker {
 		if ( empty( $diff ) ) {
 			$this->finish_check( $post, self::STATUS_IN_SYNC );
 
-			return;
+			return true;
 		}
 
 		$this->finish_check( $post, self::STATUS_OUT_OF_SYNC, $diff );
+
+		return true;
 	}
 
 	private function finish_check( WP_Post $post, $status, array $diff = array() ) {
@@ -630,19 +683,27 @@ class Rest_In_Sync_Sync_Checker {
 			'lang'      => $lang,
 		) );
 
+		// Each lookup returns WP_Error when the remote could not be asked at all
+		// (unreachable, credentials refused, server error). That is not "no
+		// match": reporting it as one marked posts out of sync with a false
+		// reason every time the remote was down, so it is passed up instead.
 		$remote_id = $this->find_remote_id_by_exact_id( $rest_base, $post->ID );
 
-		if ( $remote_id ) {
+		if ( is_wp_error( $remote_id ) || $remote_id ) {
 			return $remote_id;
 		}
 
 		$remote_id = $this->find_remote_id_by_slug( $rest_base, $post->post_name, $lang );
 
-		if ( $remote_id ) {
+		if ( is_wp_error( $remote_id ) || $remote_id ) {
 			return $remote_id;
 		}
 
 		$remote_id = $this->find_remote_id_by_guid_or_uuid( $rest_base, $post->guid, $uuid, $lang );
+
+		if ( is_wp_error( $remote_id ) ) {
+			return $remote_id;
+		}
 
 		if ( ! $remote_id ) {
 			Rest_In_Sync_Logs::add_log( 'find_remote_id', 'No remote post matched ID, slug, GUID, or UUID', array(
@@ -681,11 +742,12 @@ class Rest_In_Sync_Sync_Checker {
 			'_fields' => 'id',
 		) );
 
-		if ( is_wp_error( $response ) || empty( $response['id'] ) ) {
-			return 0;
+		if ( is_wp_error( $response ) ) {
+			// 404: no post at this ID — new content, try the other lookups.
+			return self::is_not_found( $response ) ? 0 : $response;
 		}
 
-		return (int) $response['id'];
+		return empty( $response['id'] ) ? 0 : (int) $response['id'];
 	}
 
 	/**
@@ -733,7 +795,7 @@ class Rest_In_Sync_Sync_Checker {
 				'lang'     => $lang,
 			) );
 
-			return 0;
+			return $response;
 		}
 
 		if ( empty( $response[0]['id'] ) ) {
@@ -784,7 +846,13 @@ class Rest_In_Sync_Sync_Checker {
 					'page'     => $page,
 				) );
 
-				break;
+				// Past the last page WordPress answers 400; that ends the scan.
+				// Anything else means the remote could not be asked.
+				if ( $page > 1 && 400 === self::error_status( $response ) ) {
+					break;
+				}
+
+				return $response;
 			}
 
 			if ( empty( $response ) ) {
@@ -1134,6 +1202,18 @@ class Rest_In_Sync_Sync_Checker {
 		return isset( $remote[ $field ]['rendered'] ) ? $remote[ $field ]['rendered'] : '';
 	}
 
+	/** The HTTP status a remote error carries, or 0 for a transport failure. */
+	private static function error_status( WP_Error $error ) {
+		$data = $error->get_error_data();
+
+		return is_array( $data ) && isset( $data['status'] ) ? (int) $data['status'] : 0;
+	}
+
+	/** True when the remote answered that the item does not exist. */
+	private static function is_not_found( WP_Error $error ) {
+		return 404 === self::error_status( $error );
+	}
+
 	private function rest_endpoint( $rest_base ) {
 		return trailingslashit( trim( (string) Rest_In_Sync_Settings::get_site_url() ) ) . 'wp-json/wp/v2/' . $rest_base;
 	}
@@ -1176,7 +1256,7 @@ class Rest_In_Sync_Sync_Checker {
 		if ( $status_code < 200 || $status_code >= 300 ) {
 			$message = is_array( $body ) && isset( $body['message'] ) ? $body['message'] : wp_remote_retrieve_response_message( $response );
 
-			return new WP_Error( 'rest_in_sync_remote_error', $message );
+			return new WP_Error( 'rest_in_sync_remote_error', $message, array( 'status' => (int) $status_code ) );
 		}
 
 		return is_array( $body ) ? $body : array();
@@ -1213,7 +1293,7 @@ class Rest_In_Sync_Sync_Checker {
 		if ( $status_code < 200 || $status_code >= 300 ) {
 			$message = is_array( $decoded ) && isset( $decoded['message'] ) ? $decoded['message'] : wp_remote_retrieve_response_message( $response );
 
-			return new WP_Error( 'rest_in_sync_remote_error', $message );
+			return new WP_Error( 'rest_in_sync_remote_error', $message, array( 'status' => (int) $status_code ) );
 		}
 
 		return is_array( $decoded ) ? $decoded : array();

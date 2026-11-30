@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	<ul style="list-style: disc; margin-left: 2em;">
 		<li><?php esc_html_e( 'Site URL — the full URL of the live site, including https://.', 'rest-in-sync' ); ?></li>
 		<li><?php esc_html_e( 'Username — a user on the live site with permission to manage the content you want to sync.', 'rest-in-sync' ); ?></li>
-		<li><?php esc_html_e( 'Application Password — generated for that user on the live site.', 'rest-in-sync' ); ?></li>
+		<li><?php esc_html_e( 'Application Password — generated for that user on the live site: 24 letters and digits, usually shown in groups of four. It is not the user\'s login password; if your browser offers to fill the field in, decline, since a login password is refused over REST.', 'rest-in-sync' ); ?></li>
 	</ul>
 	<p>
 		<?php esc_html_e( 'Every request to the live site is sent over HTTPS and authenticated with HTTP Basic Auth using that username and Application Password.', 'rest-in-sync' ); ?>
@@ -36,9 +36,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	<ul style="list-style: disc; margin-left: 2em;">
 		<li><?php esc_html_e( 'The WordPress REST API enabled and reachable — it is on by default, but some security plugins or server configurations block wp-json routes for unauthenticated or external requests.', 'rest-in-sync' ); ?></li>
 		<li><?php esc_html_e( 'An Application Password for the user entered in Settings, created under Users → Profile → Application Passwords on the live site.', 'rest-in-sync' ); ?></li>
-		<li><?php esc_html_e( 'That user must have sufficient capabilities to read and edit the post types being synced (an Editor or Administrator account is usually simplest).', 'rest-in-sync' ); ?></li>
+		<li><?php esc_html_e( 'That user must have sufficient capabilities to read and edit the post types being synced. An Editor is enough; avoid an Administrator, since an Application Password can do over REST whatever its user can do.', 'rest-in-sync' ); ?></li>
 		<li><?php esc_html_e( 'Each post type selected in "Post Types to Sync" must also be registered with show_in_rest on the live site, using the same REST base (e.g. posts and pages are exposed by default; custom post types need show_in_rest => true).', 'rest-in-sync' ); ?></li>
 	</ul>
+
+	<h3><?php esc_html_e( 'Restricting the sync user', 'rest-in-sync' ); ?></h3>
+	<p>
+		<?php esc_html_e( 'On the live site, with "This is the remote server" checked, enter that user\'s username as the "Sync user" in Settings. Requests made with the sync user\'s Application Password are then limited to the routes the sync uses: reading posts, pages and their revisions, updating an existing post or page, and this plugin\'s version and meta routes. Creating or deleting content, users, settings, plugins, media, batch requests and XML-RPC are refused with HTTP 403, even if the user\'s role would allow them. The same user logging in to wp-admin with their own password is not affected.', 'rest-in-sync' ); ?>
+	</p>
 
 	<h3><?php esc_html_e( 'Testing the connection', 'rest-in-sync' ); ?></h3>
 	<p>

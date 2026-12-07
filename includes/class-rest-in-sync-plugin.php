@@ -16,6 +16,7 @@ require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-version.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-rest-controller.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-control-controller.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-access-guard.php';
+require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-language.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-wpml-compat.php';
 require_once REST_IN_SYNC_DIR . 'includes/class-rest-in-sync-ajax.php';
 

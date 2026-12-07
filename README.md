@@ -66,9 +66,9 @@ A WP-Cron job periodically compares each syncable post against its counterpart o
 
 Writing that meta back to the remote post requires the remote site to accept it — which it will automatically if it's also running REST in Sync (any version with this UUID-linking feature registers the meta for REST access). Against a plain WordPress install without this plugin, the write is silently rejected as read-only protected meta, and matching just falls back to slug/GUID as before; the rest of the sync (comparisons, pushes) is unaffected either way.
 
-### WPML sites
+### WPML and Polylang sites
 
-When WPML is active on this site (`ICL_SITEPRESS_VERSION` defined), each post's WPML language code is looked up via the `wpml_element_language_code` filter and sent as a `lang` query argument on every remote lookup request (slug search and the GUID/UUID scan). This matters because WPML's own REST API integration scopes collection queries to the site's default language unless told otherwise — without the `lang` argument, any post in a non-default language is invisible to those lookups on the remote site even though it exists there, and shows up as "No matching post was found on the remote site." On non-WPML sites, or for content WPML doesn't track a language for, no `lang` argument is sent and lookups behave exactly as before.
+When a translation plugin (WPML or Polylang) knows a post's language, that language code is sent as a `lang` query argument on every remote lookup request (slug search and the GUID/UUID scan). Both plugins' REST integrations scope collection queries to one language unless told otherwise, so without the `lang` argument a post in another language is invisible to those lookups on the remote site even though it exists there, and shows up as "No matching post was found on the remote site." The language is asked of the post, through the shared `Lauzis\WpPackages\I18n\Language` (`Rest_In_Sync_Language::for_post()`), never of the request, so a check from cron or REST sends the right one. On a site with neither, or for content the plugin doesn't track a language for, no `lang` argument is sent and lookups behave exactly as before. The two ends need not run the same translation plugin: both read `lang`.
 
 The comparison covers `post_title`, `post_content`, `post_excerpt`, `post_status`, and any post meta the remote site exposes via REST — excluding this plugin's own bookkeeping meta, so tracking the sync status itself can't cause a false "out of sync" result. Before comparing, every field/meta value has both sites' home URLs (any scheme, with or without "www.") replaced with a shared placeholder, so internal links, embedded image URLs, etc. — which always differ between the two domains — don't themselves cause a false "out of sync" result; JSON's optional `\/` slash-escaping is then normalized to a plain `/` (WordPress/block-editor versions disagree on whether to escape it inside a Gutenberg block's JSON attributes, though it decodes to the same character either way); and finally *all* whitespace is stripped entirely, not just collapsed, since a pretty-printed vs. minified JSON blob differs by single spaces around colons/commas, which collapsing repeated whitespace down to one space wouldn't catch. All three only affect the diff calculation; the Sync Details page still shows each field's real, unmodified saved value.
 
@@ -189,7 +189,7 @@ flowchart LR
     A["remote id already<br/>stored in meta?"] -->|yes| Z["use it"]
     A -->|no| B["same ID on<br/>the remote?"]
     B -->|found| Y["remember it"]
-    B -->|no| C["by slug<br/><i>+ lang on WPML</i>"]
+    B -->|no| C["by slug<br/><i>+ lang on WPML/Polylang</i>"]
     C -->|found| Y
     C -->|no| D["scan for a matching<br/>GUID or UUID"]
     D -->|found| Y
@@ -308,6 +308,8 @@ Install PHP dependencies (Carbon Fields and the shared component library) with C
 composer install
 ```
 
+Run the unit tests with `composer test`. It runs the suite three times, with the shared package's fake WPML, fake Polylang and neither (`LANG_BACKEND=wpml|polylang|none vendor/bin/phpunit` runs one).
+
 Settings fields live in `config/settings.json` rather than in PHP. After changing them, regenerate the translation manifest so `wp i18n make-pot` can still see the strings:
 
 ```
@@ -316,6 +318,10 @@ vendor/lauzis/wp-plugin-packages/bin/schema-i18n \
 ```
 
 ## Changelog
+
+### 0.6.1
+- **Polylang.** A post's language for remote lookups, and the `language` the control API reports, now come from the shared `Language` class (wp-plugin-packages 1.17), so they are the same with Polylang as with WPML. Until now they were read only when WPML itself was installed: on a Polylang site no `lang` was sent, and posts in other languages could not be matched on the remote.
+- Unit tests (`composer test`), run with the package's fake WPML, fake Polylang and neither. See [Development](#development).
 
 ### 0.6.0
 - **Control API and MCP server.** Routes under `rest-in-sync/v1/control/` (admins only) report status, list posts by sync state, compare, check, push, pull and ignore posts, run a batch and read the logs; `mcp/server.js` exposes them to an MCP client. See [Control API and MCP server](#control-api-and-mcp-server).

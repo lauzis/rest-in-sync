@@ -751,23 +751,14 @@ class Rest_In_Sync_Sync_Checker {
 	}
 
 	/**
-	 * Returns this post's WPML language code (e.g. "en", "lv"), or '' if WPML
-	 * isn't active or the post isn't managed by it. WPML's REST API integration
-	 * scopes collection queries (search-by-slug, list scans) to the site's
-	 * default language unless a "lang" query arg says otherwise, so without this
-	 * a translated post is invisible to those lookups even though it exists.
+	 * Returns this post's language code (e.g. "en", "lv"), or '' if no
+	 * translation plugin (WPML, Polylang) knows the post. Both scope REST
+	 * collection queries (search-by-slug, list scans) to one language unless a
+	 * "lang" query arg says otherwise, so without this a translated post is
+	 * invisible to those lookups even though it exists.
 	 */
 	private function get_post_language_code( WP_Post $post ) {
-		if ( ! defined( 'ICL_SITEPRESS_VERSION' ) ) {
-			return '';
-		}
-
-		$lang = apply_filters( 'wpml_element_language_code', null, array(
-			'element_id'   => $post->ID,
-			'element_type' => $post->post_type,
-		) );
-
-		return is_string( $lang ) ? $lang : '';
+		return Rest_In_Sync_Language::for_post( $post );
 	}
 
 	private function find_remote_id_by_slug( $rest_base, $slug, $lang = '' ) {

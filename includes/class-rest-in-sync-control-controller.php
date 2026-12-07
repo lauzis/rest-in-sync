@@ -346,7 +346,7 @@ class Rest_In_Sync_Control_Controller {
 		};
 
 		$last_checked = (int) $meta( Rest_In_Sync_Sync_Checker::META_LAST_CHECKED );
-		$language     = apply_filters( 'wpml_element_language_code', null, array( 'element_id' => $post->ID, 'element_type' => $post->post_type ) );
+		$language     = Rest_In_Sync_Language::for_post( $post ) ?: null;
 
 		$state = array(
 			'id'              => $post->ID,

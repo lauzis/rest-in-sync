@@ -8,3 +8,5 @@ node_modules/
 
 # MCP server dependencies.
 /mcp/node_modules/
+
+.phpunit.result.cache
